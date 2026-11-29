@@ -1,0 +1,2450 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VNU-UET Mission Control — 1U CubeSat Ground Station</title>
+
+  <!-- Fonts: Orbitron (Headers), JetBrains Mono (Telemetry), Inter (UI) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            orbitron: ['Orbitron', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            obsidian: '#090B10',
+            ice: '#38BDF8',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- MapLibre GL JS v5.8.0 (3D Globe Support) -->
+  <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.8.0/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.8.0/dist/maplibre-gl.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #030508;
+      color: #F8FAFC;
+      font-family: 'Inter', sans-serif;
+      user-select: none;
+    }
+
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      background: radial-gradient(circle at center, #0a1426 0%, #030508 75%);
+    }
+
+    /* Glass Obsidian Panel */
+    .hud-panel {
+      background: rgba(9, 11, 16, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .hud-panel-title {
+      font-family: 'Orbitron', sans-serif;
+      letter-spacing: 0.12em;
+    }
+
+    .hud-hidden .hud-chrome {
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.98);
+    }
+
+    .hud-chrome {
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    /* Custom Scrollbar */
+    .thin-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.35);
+      border-radius: 2px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.65);
+    }
+
+    /* MapLibre Controls Styling */
+    .maplibregl-ctrl-bottom-left,
+    .maplibregl-ctrl-bottom-right {
+      z-index: 5;
+      opacity: 0.5;
+    }
+    .maplibregl-ctrl-attrib {
+      background: rgba(9, 11, 16, 0.65) !important;
+      color: #94A3B8 !important;
+      font-size: 9px !important;
+    }
+    .maplibregl-ctrl-attrib a {
+      color: #38BDF8 !important;
+    }
+
+    /* Satellite Radar Marker */
+    .sat-marker-wrap {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .sat-radar-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(56, 189, 248, 0.85);
+      animation: satPing 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+    .sat-radar-ring-2 {
+      position: absolute;
+      inset: 6px;
+      border-radius: 9999px;
+      border: 1px dashed rgba(56, 189, 248, 0.6);
+      animation: spinSlow 8s linear infinite;
+    }
+    .sat-core {
+      width: 12px;
+      height: 12px;
+      border-radius: 9999px;
+      background: #38BDF8;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 14px #38BDF8, 0 0 28px rgba(56, 189, 248, 0.8);
+      z-index: 2;
+    }
+    .sat-core.warn {
+      background: #F59E0B;
+      box-shadow: 0 0 14px #F59E0B, 0 0 28px rgba(245, 158, 11, 0.8);
+    }
+    .sat-label-tag {
+      position: absolute;
+      top: -22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(9, 11, 16, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      color: #38BDF8;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 1px 6px;
+      border-radius: 3px;
+      white-space: nowrap;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+    }
+
+    @keyframes satPing {
+      0% { transform: scale(0.45); opacity: 0.95; }
+      100% { transform: scale(1.6); opacity: 0; }
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Target Zone Floating Label */
+    .target-zone-label {
+      background: rgba(9, 11, 16, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.75);
+      color: #E0F2FE;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      padding: 3px 8px;
+      border-radius: 3px;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.45);
+      white-space: nowrap;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Capture Scan Footprint Pulse */
+    .scan-footprint-wrap {
+      position: relative;
+      width: 120px;
+      height: 120px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .scan-footprint-box {
+      position: absolute;
+      inset: 0;
+      border: 2px solid #2DD4BF;
+      background: radial-gradient(circle, rgba(45, 212, 191, 0.35) 0%, rgba(56, 189, 248, 0.05) 70%);
+      box-shadow: 0 0 24px rgba(45, 212, 191, 0.85), inset 0 0 18px rgba(45, 212, 191, 0.5);
+      animation: scanPulse 1.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .scan-footprint-ring {
+      position: absolute;
+      inset: 12px;
+      border-radius: 9999px;
+      border: 2px solid #5EEAD4;
+      animation: scanPulseRing 1.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes scanPulse {
+      0% { transform: scale(0.18) rotate(0deg); opacity: 1; }
+      55% { transform: scale(1.05) rotate(0deg); opacity: 0.85; }
+      100% { transform: scale(1.65) rotate(0deg); opacity: 0; }
+    }
+    @keyframes scanPulseRing {
+      0% { transform: scale(0.2); opacity: 1; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+
+    /* Photo Pin Marker on Map */
+    .photo-pin {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      background: rgba(9, 11, 16, 0.9);
+      border: 1.5px solid #2DD4BF;
+      color: #2DD4BF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(45, 212, 191, 0.55);
+      transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+    }
+    .photo-pin:hover,
+    .photo-pin.active {
+      transform: scale(1.28);
+      background: #0F172A;
+      border-color: #FFFFFF;
+      color: #FFFFFF;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.95);
+      z-index: 10;
+    }
+
+    /* Spectral Filter Classes */
+    .filter-true { filter: none; }
+    .filter-ndvi { filter: url(#svg-ndvi) contrast(1.18) saturate(1.3); }
+    .filter-thermal { filter: url(#svg-thermal) contrast(1.22); }
+    .filter-edge { filter: url(#svg-edge) contrast(1.45) brightness(1.1); }
+
+    /* Capture Awaiting Pulse */
+    @keyframes captureWait {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7); border-color: rgba(56, 189, 248, 1); }
+      50% { box-shadow: 0 0 20px 4px rgba(45, 212, 191, 0.55); border-color: rgba(45, 212, 191, 1); }
+    }
+    .capturing-pulse {
+      animation: captureWait 0.9s ease-in-out infinite;
+    }
+
+    /* Range Slider (Timeline Scrubber) */
+    input[type="range"].tactical-range {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].tactical-range::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+    input[type="range"].tactical-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -5px;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #38BDF8;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+    }
+    input[type="range"].tactical-range::-moz-range-track {
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+    input[type="range"].tactical-range::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #38BDF8;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+    }
+
+    /* Subtle Scanlines Overlay for Camera HUD */
+    .cam-scanlines {
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.14),
+        rgba(0, 0, 0, 0.14) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- SVG Spectral Filters (NDVI, Thermal, Edge Detection) -->
+  <svg class="hidden" width="0" height="0" aria-hidden="true">
+    <defs>
+      <!-- NDVI Simulated Vegetation Index -->
+      <filter id="svg-ndvi" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="
+          -0.45  1.35 -0.25  0  0.05
+          -0.35  1.45 -0.35  0  0.02
+           0.85 -0.55  0.35  0  0.08
+           0     0     0     1  0" />
+      </filter>
+
+      <!-- Thermal / FLIR Ironbow False Color -->
+      <filter id="svg-thermal" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray" />
+        <feComponentTransfer in="gray">
+          <feFuncR type="table" tableValues="0.04 0.18 0.58 0.94 1.00 1.00" />
+          <feFuncG type="table" tableValues="0.02 0.05 0.12 0.45 0.86 1.00" />
+          <feFuncB type="table" tableValues="0.18 0.52 0.48 0.12 0.06 0.88" />
+        </feComponentTransfer>
+      </filter>
+
+      <!-- Terrain Edge Detection (Laplacian High-Pass) -->
+      <filter id="svg-edge" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray" />
+        <feConvolveMatrix in="gray" order="3" kernelMatrix="
+          -1 -1 -1
+          -1  8 -1
+          -1 -1 -1" preserveAlpha="true" result="edges" />
+        <feColorMatrix in="edges" type="matrix" values="
+          0.25 0    0    0  0.02
+          0    0.85 0    0  0.04
+          0    0    1.15 0  0.06
+          0    0    0    1  0" />
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- Full-Bleed 3D Globe Map Container -->
+  <div id="map"></div>
+
+  <!-- Floating Restore HUD Pill (Visible only when HUD is hidden) -->
+  <button id="btn-show-hud" type="button"
+    class="hidden fixed top-3 right-3 z-50 hud-panel px-3.5 py-1.5 rounded text-[11px] font-orbitron font-bold tracking-widest text-ice hover:bg-sky-500/20 hover:border-sky-400/60 transition flex items-center gap-2 cursor-pointer">
+    <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+    SHOW HUD
+  </button>
+
+  <!-- ==================== HUD OVERLAY SHELL (ZERO-OVERLAP FLEX) ==================== -->
+  <div class="hud-chrome fixed inset-0 z-20 p-2.5 flex flex-col gap-2.5 pointer-events-none">
+
+  <!-- ==================== TOP MISSION CONTROL BAR ==================== -->
+  <header class="hud-panel rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-auto shrink-0">
+    <!-- Left: Mission Identity & Link Badges -->
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded border border-sky-400/50 bg-sky-500/10 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="8" y="8" width="8" height="8" rx="1" />
+            <path d="M2 9h4v6H2zM18 9h4v6h-4zM12 2v4M12 18v4" />
+          </svg>
+        </div>
+        <div class="leading-tight">
+          <div class="font-orbitron text-[11px] font-bold tracking-wider text-white flex items-center gap-1.5 whitespace-nowrap">
+            <span>VNU-UET</span>
+            <span class="text-sky-400">1U CUBESAT</span>
+          </div>
+          <div class="hidden 2xl:block font-mono text-[9px] text-slate-400 tracking-wider">
+            MISSION CONTROL // ESP32-S3 · OV2640 · NEO-6M · A7680C
+          </div>
+        </div>
+      </div>
+
+      <div class="hidden lg:flex items-center gap-1.5 pl-2 border-l border-white/10 font-mono text-[9px] whitespace-nowrap">
+        <span id="badge-mqtt" class="px-1.5 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-400 flex items-center gap-1">
+          <span id="dot-mqtt" class="w-1.5 h-1.5 rounded-full bg-red-400"></span>
+          <span id="txt-mqtt">MQTT: OFFLINE</span>
+        </span>
+        <span id="badge-gnss" class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-400 flex items-center gap-1">
+          <span id="dot-gnss" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          <span id="txt-gnss">GNSS: NO FIX</span>
+        </span>
+      </div>
+    </div>
+
+    <!-- Center: Navigation & Fly-To Controls -->
+    <div class="flex items-center gap-1 flex-wrap">
+      <button id="btn-orbit" type="button"
+        class="px-2 py-1 rounded text-[9px] font-orbitron font-bold tracking-wider bg-white/5 hover:bg-sky-500/20 border border-white/15 hover:border-sky-400/50 text-slate-200 transition cursor-pointer whitespace-nowrap">
+        ORBIT
+      </button>
+      <button id="btn-lock-uet" type="button"
+        class="px-2 py-1 rounded text-[9px] font-orbitron font-bold tracking-wider bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/50 text-sky-300 transition cursor-pointer flex items-center gap-1 whitespace-nowrap">
+        <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+        LOCK TARGET: UET KIỀU MAI
+      </button>
+      <button id="btn-my-loc" type="button"
+        class="px-2 py-1 rounded text-[9px] font-orbitron font-bold tracking-wider bg-white/5 hover:bg-sky-500/20 border border-white/15 hover:border-sky-400/50 text-slate-200 transition cursor-pointer whitespace-nowrap">
+        MY LOC
+      </button>
+      <button id="btn-demo" type="button"
+        class="px-2 py-1 rounded text-[9px] font-orbitron font-bold tracking-wider bg-white/5 hover:bg-teal-500/20 border border-white/15 hover:border-teal-400/60 text-slate-200 transition cursor-pointer flex items-center gap-1 whitespace-nowrap">
+        <span id="dot-demo" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+        <span id="txt-demo">DEMO MISSION</span>
+      </button>
+    </div>
+
+    <!-- Right: Telecommand & System Switches -->
+    <div class="flex items-center gap-1 flex-wrap">
+      <button id="btn-capture-top" type="button"
+        class="px-2.5 py-1 rounded text-[9px] font-orbitron font-bold tracking-wider bg-sky-500/25 hover:bg-sky-400/35 border border-sky-400 text-white shadow-[0_0_12px_rgba(56,189,248,0.35)] transition cursor-pointer flex items-center gap-1 whitespace-nowrap">
+        <span>📸</span>
+        <span>CAPTURE NOW</span>
+      </button>
+
+      <button id="btn-auto-cap" type="button"
+        class="px-2 py-1 rounded text-[9px] font-mono font-semibold bg-white/5 hover:bg-white/10 border border-white/15 text-slate-300 transition cursor-pointer whitespace-nowrap">
+        AUTO: OFF
+      </button>
+
+      <button id="btn-audio" type="button" title="Toggle Web Audio SFX"
+        class="px-2 py-1 rounded text-[9px] font-mono font-semibold bg-sky-500/15 border border-sky-400/40 text-sky-300 transition cursor-pointer whitespace-nowrap">
+        SFX: ON
+      </button>
+
+      <button id="btn-voice" type="button" title="Toggle Voice AI Announcements"
+        class="px-2 py-1 rounded text-[9px] font-mono font-semibold bg-white/5 border border-white/15 text-slate-400 transition cursor-pointer whitespace-nowrap">
+        VOICE: OFF
+      </button>
+
+      <button id="btn-hide-hud" type="button"
+        class="px-2 py-1 rounded text-[9px] font-orbitron font-bold tracking-wider bg-white/5 hover:bg-white/15 border border-white/15 text-slate-300 transition cursor-pointer whitespace-nowrap">
+        HIDE HUD
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== MIDDLE HUD COLUMNS (LEFT & RIGHT) ==================== -->
+  <div class="flex-1 flex items-stretch justify-between gap-2.5 min-h-0 pointer-events-none">
+
+  <!-- ==================== LEFT HUD COLUMN (EPS & GNSS) ==================== -->
+  <aside class="w-[275px] max-w-[44vw] flex flex-col gap-2.5 min-h-0 pointer-events-none">
+    <!-- Panel 1: EPS // POWER & LINK -->
+    <section class="hud-panel rounded-lg p-3 pointer-events-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-1.5 mb-2.5">
+        <h2 class="hud-panel-title text-[10px] font-bold text-sky-400">EPS // POWER &amp; LINK</h2>
+        <div class="flex items-center gap-1 bg-black/50 rounded p-0.5 border border-white/10 font-mono text-[9px]">
+          <button id="btn-batt-1s" type="button" class="px-1.5 py-0.5 rounded bg-sky-500/30 text-sky-200 font-bold cursor-pointer">1S</button>
+          <button id="btn-batt-2s" type="button" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer">2S</button>
+        </div>
+      </div>
+
+      <!-- Battery Voltage & SOC Bar -->
+      <div class="mb-3">
+        <div class="flex items-baseline justify-between font-mono text-[11px] mb-1">
+          <span class="text-slate-400 text-[10px]">BUS BATTERY (<span id="lbl-batt-mode">1S</span>)</span>
+          <div class="flex items-baseline gap-1.5">
+            <span id="val-batt-v" class="text-white font-bold">--.-- V</span>
+            <span id="val-batt-pct" class="text-sky-400 font-semibold text-[10px]">--%</span>
+          </div>
+        </div>
+        <div class="w-full h-2 bg-white/10 rounded-full overflow-hidden">
+          <div id="bar-batt" class="h-full bg-sky-400 transition-all duration-500 rounded-full" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- OBC Thermal & 4G LTE RSSI -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="bg-white/[0.03] border border-white/10 rounded p-2">
+          <div class="font-mono text-[9px] text-slate-400 tracking-wider">OBC THERMAL</div>
+          <div class="mt-1 flex items-baseline justify-between">
+            <span id="val-temp" class="font-mono text-sm font-bold text-white">--.-°C</span>
+            <span id="lbl-temp-state" class="font-mono text-[9px] text-sky-400">NOM</span>
+          </div>
+          <div class="w-full h-1 bg-white/10 rounded-full mt-1.5 overflow-hidden">
+            <div id="bar-temp" class="h-full bg-sky-400 transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="bg-white/[0.03] border border-white/10 rounded p-2">
+          <div class="font-mono text-[9px] text-slate-400 tracking-wider">4G LTE RSSI</div>
+          <div class="mt-1 flex items-end justify-between">
+            <span id="val-rssi" class="font-mono text-sm font-bold text-white">--- dBm</span>
+            <!-- 5-bar signal meter -->
+            <div id="rssi-bars" class="flex items-end gap-[2px] h-4" aria-label="4G LTE signal bars">
+              <span class="w-1 h-1.5 rounded-sm bg-white/15"></span>
+              <span class="w-1 h-2 rounded-sm bg-white/15"></span>
+              <span class="w-1 h-2.5 rounded-sm bg-white/15"></span>
+              <span class="w-1 h-3 rounded-sm bg-white/15"></span>
+              <span class="w-1 h-4 rounded-sm bg-white/15"></span>
+            </div>
+          </div>
+          <div id="lbl-rssi-state" class="font-mono text-[9px] text-slate-400 mt-1">A7680C LINK</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 2: GNSS // MICRO-TRACK -->
+    <section class="hud-panel rounded-lg p-3 pointer-events-auto flex-1 flex flex-col min-h-0 overflow-y-auto thin-scroll">
+      <div class="flex items-center justify-between border-b border-white/10 pb-1.5 mb-2.5">
+        <h2 class="hud-panel-title text-[10px] font-bold text-sky-400">GNSS // MICRO-TRACK</h2>
+        <span class="font-mono text-[9px] text-slate-400">EMA α=0.35</span>
+      </div>
+
+      <!-- Coordinates -->
+      <div class="grid grid-cols-1 gap-1.5 mb-2.5 font-mono">
+        <div class="bg-white/[0.03] border border-white/10 rounded px-2.5 py-1.5 flex items-center justify-between">
+          <span class="text-[9px] text-slate-400">LATITUDE</span>
+          <span id="val-lat" class="text-xs font-bold text-white tracking-wide">--.------°</span>
+        </div>
+        <div class="bg-white/[0.03] border border-white/10 rounded px-2.5 py-1.5 flex items-center justify-between">
+          <span class="text-[9px] text-slate-400">LONGITUDE</span>
+          <span id="val-lng" class="text-xs font-bold text-white tracking-wide">---.------°</span>
+        </div>
+      </div>
+
+      <!-- 2x3 Metric Grid -->
+      <div class="grid grid-cols-2 gap-1.5 font-mono text-[10px] mb-2.5">
+        <div class="bg-white/[0.03] border border-white/10 rounded px-2 py-1.5">
+          <div class="text-[9px] text-slate-400">ALTITUDE</div>
+          <div id="val-alt" class="text-xs font-bold text-white mt-0.5">--.- m</div>
+        </div>
+        <div class="bg-white/[0.03] border border-white/10 rounded px-2 py-1.5">
+          <div class="text-[9px] text-slate-400">GND SPEED</div>
+          <div id="val-speed" class="text-xs font-bold text-white mt-0.5">--.- m/s</div>
+        </div>
+        <div class="bg-white/[0.03] border border-white/10 rounded px-2 py-1.5">
+          <div class="text-[9px] text-slate-400">SATS</div>
+          <div id="val-sats" class="text-xs font-bold text-sky-400 mt-0.5">--</div>
+        </div>
+        <div class="bg-white/[0.03] border border-white/10 rounded px-2 py-1.5">
+          <div class="text-[9px] text-slate-400">HDOP</div>
+          <div id="val-hdop" class="text-xs font-bold text-white mt-0.5">--.-</div>
+        </div>
+        <div class="bg-white/[0.03] border border-white/10 rounded px-2 py-1.5">
+          <div class="text-[9px] text-slate-400">PKT #</div>
+          <div id="val-pkt" class="text-xs font-bold text-white mt-0.5">0</div>
+        </div>
+        <div class="bg-white/[0.03] border border-white/10 rounded px-2 py-1.5">
+          <div class="text-[9px] text-slate-400">TOTAL DIST</div>
+          <div id="val-dist" class="text-xs font-bold text-sky-300 mt-0.5">0.0 m</div>
+        </div>
+      </div>
+
+      <!-- Last Packet Timestamp -->
+      <div class="font-mono text-[9px] text-slate-400 flex items-center justify-between mb-2.5 px-0.5">
+        <span>LAST TELEMETRY</span>
+        <span id="val-last-tlm" class="text-slate-300">--:--:--</span>
+      </div>
+
+      <!-- Controls: Auto-Follow & Clear Track -->
+      <div class="mt-auto grid grid-cols-2 gap-1.5 pt-2 border-t border-white/10">
+        <button id="btn-autofollow" type="button"
+          class="px-2 py-1.5 rounded text-[10px] font-mono font-semibold bg-sky-500/20 border border-sky-400/50 text-sky-300 hover:bg-sky-500/30 transition cursor-pointer">
+          FOLLOW: ON
+        </button>
+        <button id="btn-clear-track" type="button"
+          class="px-2 py-1.5 rounded text-[10px] font-mono font-semibold bg-white/5 hover:bg-red-500/20 border border-white/15 hover:border-red-400/50 text-slate-300 hover:text-red-300 transition cursor-pointer">
+          CLEAR TRACK
+        </button>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ==================== RIGHT HUD COLUMN (CAMERA + GALLERY + LOGS) ==================== -->
+  <aside class="w-[325px] max-w-[46vw] flex flex-col gap-2.5 min-h-0 pointer-events-none">
+    <!-- Panel 3: OV2640 GEOTAGGED IMAGERY & SPECTRAL FILTERS -->
+    <section class="hud-panel rounded-lg p-3 pointer-events-auto flex flex-col">
+      <div class="flex items-center justify-between border-b border-white/10 pb-1.5 mb-2">
+        <h2 class="hud-panel-title text-[10px] font-bold text-sky-400">OV2640 // REMOTE SENSING</h2>
+        <span id="val-img-meta" class="font-mono text-[9px] text-slate-400">SEQ #0 · 0 IMG</span>
+      </div>
+
+      <!-- Camera Viewport -->
+      <div id="cam-frame" class="relative w-full aspect-[4/3] bg-black/80 rounded border border-white/15 overflow-hidden mb-2 group">
+        <img id="cam-img" alt="OV2640 Payload Imagery" class="w-full h-full object-cover hidden filter-true transition duration-200" />
+
+        <!-- Empty State -->
+        <div id="cam-empty" class="absolute inset-0 flex flex-col items-center justify-center text-center p-4">
+          <svg class="w-8 h-8 text-slate-600 mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+            <circle cx="12" cy="13" r="4" />
+          </svg>
+          <div class="font-orbitron text-[10px] text-slate-400 tracking-widest">AWAITING DOWNLINK</div>
+          <div class="font-mono text-[9px] text-slate-500 mt-1">Press CAPTURE NOW or enable DEMO MISSION</div>
+        </div>
+
+        <!-- Subtle Scanlines + Corner Reticle -->
+        <div class="cam-scanlines absolute inset-0"></div>
+        <div class="pointer-events-none absolute inset-2 border border-white/10">
+          <span class="absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-sky-400/80"></span>
+          <span class="absolute top-0 right-0 w-2.5 h-2.5 border-t-2 border-r-2 border-sky-400/80"></span>
+          <span class="absolute bottom-0 left-0 w-2.5 h-2.5 border-b-2 border-l-2 border-sky-400/80"></span>
+          <span class="absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-sky-400/80"></span>
+        </div>
+
+        <!-- Top Overlay Tag -->
+        <div class="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between pointer-events-none font-mono text-[9px]">
+          <span id="cam-filter-badge" class="px-1.5 py-0.5 rounded bg-black/70 border border-white/15 text-sky-300">TRUE COLOR</span>
+          <span id="cam-status-badge" class="px-1.5 py-0.5 rounded bg-black/70 border border-white/15 text-slate-300">STANDBY</span>
+        </div>
+
+        <!-- Bottom Geotag Overlay -->
+        <div class="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between font-mono text-[9px] bg-black/70 px-2 py-0.5 rounded border border-white/10">
+          <span id="cam-geotag" class="text-slate-200 truncate">NO GEOTAG</span>
+          <span id="cam-time" class="text-sky-300 shrink-0 ml-2">--:--:--</span>
+        </div>
+      </div>
+
+      <!-- Spectral Filter Switcher -->
+      <div class="grid grid-cols-4 gap-1 mb-2 font-mono text-[9px]">
+        <button type="button" data-filter="true" class="filter-btn py-1 rounded bg-sky-500/25 border border-sky-400/60 text-white font-semibold cursor-pointer">TRUE COLOR</button>
+        <button type="button" data-filter="ndvi" class="filter-btn py-1 rounded bg-white/5 border border-white/10 text-slate-400 hover:text-white cursor-pointer">NDVI SIM</button>
+        <button type="button" data-filter="thermal" class="filter-btn py-1 rounded bg-white/5 border border-white/10 text-slate-400 hover:text-white cursor-pointer">THERMAL</button>
+        <button type="button" data-filter="edge" class="filter-btn py-1 rounded bg-white/5 border border-white/10 text-slate-400 hover:text-white cursor-pointer">EDGE</button>
+      </div>
+
+      <!-- Camera Action Row: Capture + Fullscreen + Download -->
+      <div class="grid grid-cols-3 gap-1.5 mb-2.5 font-mono text-[10px]">
+        <button id="btn-capture-cam" type="button"
+          class="py-1.5 rounded bg-sky-500/25 hover:bg-sky-400/35 border border-sky-400/70 text-white font-bold transition cursor-pointer">
+          📸 CAPTURE
+        </button>
+        <button id="btn-fullscreen" type="button"
+          class="py-1.5 rounded bg-white/5 hover:bg-white/15 border border-white/15 text-slate-200 transition cursor-pointer">
+          FULLSCREEN
+        </button>
+        <button id="btn-download-img" type="button"
+          class="py-1.5 rounded bg-white/5 hover:bg-white/15 border border-white/15 text-slate-200 transition cursor-pointer">
+          SAVE JPG
+        </button>
+      </div>
+
+      <!-- Geotagged Gallery Strip -->
+      <div class="border-t border-white/10 pt-2">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="font-orbitron text-[9px] tracking-widest text-slate-400">GEOTAGGED GALLERY</span>
+          <span id="lbl-gallery-count" class="font-mono text-[9px] text-sky-400">0 PINNED</span>
+        </div>
+        <div id="gallery-strip" class="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-1 min-h-[48px]">
+          <div class="font-mono text-[9px] text-slate-500 italic py-2">No geotagged captures yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 4: EVENT LOG // TELEMETRY & TC -->
+    <section class="hud-panel rounded-lg p-3 pointer-events-auto flex-1 flex flex-col min-h-[120px]">
+      <div class="flex items-center justify-between border-b border-white/10 pb-1.5 mb-1.5 shrink-0">
+        <h2 class="hud-panel-title text-[10px] font-bold text-sky-400">EVENT LOG // TELEMETRY &amp; TC</h2>
+        <button id="btn-clear-logs" type="button" class="font-mono text-[9px] text-slate-400 hover:text-white cursor-pointer">CLR</button>
+      </div>
+      <div id="log-container" class="flex-1 overflow-y-auto thin-scroll font-mono text-[10px] leading-relaxed space-y-1 pr-1 select-text">
+      </div>
+    </section>
+  </aside>
+
+  </div>
+
+  <!-- ==================== BOTTOM MISSION REPLAY TIMELINE ==================== -->
+  <footer class="hud-panel rounded-lg px-3.5 py-2 flex items-center gap-3 pointer-events-auto shrink-0">
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="btn-replay-play" type="button"
+        class="w-7 h-7 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-300 flex items-center justify-center transition cursor-pointer"
+        title="Play / Pause Replay">
+        <span id="icon-replay-play" class="text-xs leading-none">▶</span>
+      </button>
+
+      <div class="flex items-center bg-black/50 rounded p-0.5 border border-white/10 font-mono text-[10px]">
+        <button type="button" data-speed="1" class="speed-btn px-1.5 py-0.5 rounded bg-sky-500/30 text-white font-bold cursor-pointer">1x</button>
+        <button type="button" data-speed="2" class="speed-btn px-1.5 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer">2x</button>
+        <button type="button" data-speed="5" class="speed-btn px-1.5 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer">5x</button>
+      </div>
+    </div>
+
+    <!-- Scrubber -->
+    <div class="flex-1 flex flex-col gap-0.5 min-w-0">
+      <div class="flex items-center justify-between font-mono text-[9px] text-slate-400">
+        <span class="font-orbitron tracking-widest text-slate-300">MISSION REPLAY TIMELINE</span>
+        <span id="lbl-timeline-info" class="text-sky-300">FRAME 0 / 0 · --:--:--</span>
+      </div>
+      <input id="timeline-scrubber" type="range" min="0" max="0" value="0" step="1" class="tactical-range w-full" />
+    </div>
+
+    <!-- LIVE Button -->
+    <button id="btn-live" type="button"
+      class="shrink-0 px-3 py-1.5 rounded text-[10px] font-orbitron font-bold tracking-widest bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 flex items-center gap-1.5 transition cursor-pointer">
+      <span id="dot-live" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+      <span id="txt-live">LIVE</span>
+    </button>
+  </footer>
+  </div>
+
+  <!-- ==================== FULLSCREEN IMAGE MODAL ==================== -->
+  <div id="modal-fullscreen" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4">
+    <div class="hud-panel rounded-xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-sky-400/40">
+      <div class="px-4 py-2.5 border-b border-white/10 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <span class="font-orbitron text-xs font-bold tracking-widest text-sky-400">OV2640 FULL-RES PAYLOAD VIEW</span>
+          <span id="modal-geotag" class="font-mono text-[11px] text-slate-300">--</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-modal-download" type="button"
+            class="px-3 py-1 rounded text-[10px] font-mono font-semibold bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 cursor-pointer">
+            SAVE JPG
+          </button>
+          <button id="btn-modal-close" type="button"
+            class="px-3 py-1 rounded text-[10px] font-orbitron font-bold bg-white/10 hover:bg-red-500/30 border border-white/20 text-white cursor-pointer">
+            ESC / CLOSE
+          </button>
+        </div>
+      </div>
+      <div class="relative flex-1 bg-black flex items-center justify-center overflow-hidden p-2">
+        <img id="modal-img" alt="Fullscreen OV2640 Imagery" class="max-w-full max-h-[75vh] object-contain filter-true rounded" />
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. CONSTANTS & CONFIGURATION
+      // =========================================================================
+      const UET_TARGET = {
+        lat: 21.040863,
+        lng: 105.750891,
+        zoom: 20.2,
+        pitch: 45,
+        bearing: -20,
+      };
+
+      const ORBIT_VIEW = {
+        center: [105.750891, 21.040863],
+        zoom: 2.2,
+        pitch: 0,
+        bearing: 0,
+      };
+
+      // Wireframe Neon Cyan Bounding Box around UET Kiều Mai Campus (~75m x 60m)
+      const UET_POLYGON_COORDS = [[
+        [105.75046, 21.04116],
+        [105.75133, 21.04116],
+        [105.75133, 21.04056],
+        [105.75046, 21.04056],
+        [105.75046, 21.04116],
+      ]];
+
+      // Realistic walking path along UET Kiều Mai corridors/courtyard for Demo Mode
+      const DEMO_WAYPOINTS = [
+        [21.04072, 105.75062],
+        [21.04077, 105.75072],
+        [21.04082, 105.75081],
+        [21.04086, 105.75089],
+        [21.04091, 105.75098],
+        [21.04096, 105.75107],
+        [21.04101, 105.75114],
+        [21.04106, 105.75106],
+        [21.04104, 105.75094],
+        [21.04099, 105.75083],
+        [21.04093, 105.75072],
+        [21.04086, 105.75064],
+        [21.04078, 105.75059],
+      ];
+
+      const EMA_ALPHA = 0.35;
+      const POLL_INTERVAL_MS = 1500;
+      const BASE_REPLAY_MS = 300; // 300ms/frame at 1x
+
+      // =========================================================================
+      // 2. APPLICATION STATE
+      // =========================================================================
+      const state = {
+        map: null,
+        mapReady: false,
+        satMarker: null,
+        satCoreEl: null,
+        photoPinMarkers: new Map(), // id -> maplibregl.Marker
+
+        // EMA smoothed position
+        emaLat: null,
+        emaLng: null,
+        smoothedTrack: [], // [[lng, lat], ...]
+
+        // Controls & Settings
+        battMode: '1S', // '1S' (3.3-4.2V) or '2S' (6.6-8.4V)
+        autoFollow: true,
+        autoCapture: false,
+        audioEnabled: true,
+        voiceEnabled: false,
+        hudHidden: false,
+        activeFilter: 'true', // 'true' | 'ndvi' | 'thermal' | 'edge'
+
+        // Telemetry & Backend
+        pollTimer: null,
+        backendOfflineLogged: false,
+        lastImageSeq: 0,
+        lastGnssFix: false,
+        lastLowBattWarnTime: 0,
+        seenBackendLogKeys: new Set(),
+        localLogs: [],
+        capturing: false,
+
+        // Geotagged Gallery
+        gallery: [], // { id, seq, src, lat, lng, alt, time, timestamp }
+        activeImageId: null,
+
+        // Mission Replay Timeline
+        history: [], // array of frame snapshots
+        isLive: true,
+        isPlayingReplay: false,
+        replayIndex: 0,
+        replaySpeed: 1,
+        replayTimer: null,
+
+        // Demo Simulation
+        demoActive: false,
+        demoTimer: null,
+        demoAutoCapTimer: null,
+        demoStep: 0,
+        demoPkt: 0,
+        demoImgSeq: 0,
+        demoDistM: 0,
+        demoBatt: 4.08,
+        demoTemp: 38.4,
+        demoRssi: -71,
+        demoPrevLatLng: null,
+      };
+
+      // =========================================================================
+      // 3. DOM REFERENCES
+      // =========================================================================
+      const dom = {
+        btnShowHud: document.getElementById('btn-show-hud'),
+        btnHideHud: document.getElementById('btn-hide-hud'),
+        btnOrbit: document.getElementById('btn-orbit'),
+        btnLockUet: document.getElementById('btn-lock-uet'),
+        btnMyLoc: document.getElementById('btn-my-loc'),
+        btnDemo: document.getElementById('btn-demo'),
+        dotDemo: document.getElementById('dot-demo'),
+        txtDemo: document.getElementById('txt-demo'),
+        btnCaptureTop: document.getElementById('btn-capture-top'),
+        btnCaptureCam: document.getElementById('btn-capture-cam'),
+        btnAutoCap: document.getElementById('btn-auto-cap'),
+        btnAudio: document.getElementById('btn-audio'),
+        btnVoice: document.getElementById('btn-voice'),
+
+        badgeMqtt: document.getElementById('badge-mqtt'),
+        dotMqtt: document.getElementById('dot-mqtt'),
+        txtMqtt: document.getElementById('txt-mqtt'),
+        badgeGnss: document.getElementById('badge-gnss'),
+        dotGnss: document.getElementById('dot-gnss'),
+        txtGnss: document.getElementById('txt-gnss'),
+
+        btnBatt1s: document.getElementById('btn-batt-1s'),
+        btnBatt2s: document.getElementById('btn-batt-2s'),
+        lblBattMode: document.getElementById('lbl-batt-mode'),
+        valBattV: document.getElementById('val-batt-v'),
+        valBattPct: document.getElementById('val-batt-pct'),
+        barBatt: document.getElementById('bar-batt'),
+        valTemp: document.getElementById('val-temp'),
+        lblTempState: document.getElementById('lbl-temp-state'),
+        barTemp: document.getElementById('bar-temp'),
+        valRssi: document.getElementById('val-rssi'),
+        rssiBars: document.getElementById('rssi-bars'),
+        lblRssiState: document.getElementById('lbl-rssi-state'),
+
+        valLat: document.getElementById('val-lat'),
+        valLng: document.getElementById('val-lng'),
+        valAlt: document.getElementById('val-alt'),
+        valSpeed: document.getElementById('val-speed'),
+        valSats: document.getElementById('val-sats'),
+        valHdop: document.getElementById('val-hdop'),
+        valPkt: document.getElementById('val-pkt'),
+        valDist: document.getElementById('val-dist'),
+        valLastTlm: document.getElementById('val-last-tlm'),
+        btnAutoFollow: document.getElementById('btn-autofollow'),
+        btnClearTrack: document.getElementById('btn-clear-track'),
+
+        valImgMeta: document.getElementById('val-img-meta'),
+        camFrame: document.getElementById('cam-frame'),
+        camImg: document.getElementById('cam-img'),
+        camEmpty: document.getElementById('cam-empty'),
+        camFilterBadge: document.getElementById('cam-filter-badge'),
+        camStatusBadge: document.getElementById('cam-status-badge'),
+        camGeotag: document.getElementById('cam-geotag'),
+        camTime: document.getElementById('cam-time'),
+        btnFullscreen: document.getElementById('btn-fullscreen'),
+        btnDownloadImg: document.getElementById('btn-download-img'),
+        galleryStrip: document.getElementById('gallery-strip'),
+        lblGalleryCount: document.getElementById('lbl-gallery-count'),
+
+        logContainer: document.getElementById('log-container'),
+        btnClearLogs: document.getElementById('btn-clear-logs'),
+
+        btnReplayPlay: document.getElementById('btn-replay-play'),
+        iconReplayPlay: document.getElementById('icon-replay-play'),
+        timelineScrubber: document.getElementById('timeline-scrubber'),
+        lblTimelineInfo: document.getElementById('lbl-timeline-info'),
+        btnLive: document.getElementById('btn-live'),
+        dotLive: document.getElementById('dot-live'),
+        txtLive: document.getElementById('txt-live'),
+
+        modalFullscreen: document.getElementById('modal-fullscreen'),
+        modalImg: document.getElementById('modal-img'),
+        modalGeotag: document.getElementById('modal-geotag'),
+        btnModalDownload: document.getElementById('btn-modal-download'),
+        btnModalClose: document.getElementById('btn-modal-close'),
+      };
+
+      // =========================================================================
+      // 4. WEB AUDIO API + SPEECH SYNTHESIS ENGINE
+      // =========================================================================
+      let audioCtx = null;
+
+      function ensureAudioContext() {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playPing() {
+        if (!state.audioEnabled) return;
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(1320, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.09);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.045, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        } catch (_) {}
+      }
+
+      function playBeep() {
+        if (!state.audioEnabled) return;
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          [980, 1480].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+            gain.gain.setValueAtTime(0.0001, now + idx * 0.07);
+            gain.gain.linearRampToValueAtTime(0.07, now + idx * 0.07 + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.07 + 0.065);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + idx * 0.07);
+            osc.stop(now + idx * 0.07 + 0.07);
+          });
+        } catch (_) {}
+      }
+
+      function playShutter() {
+        if (!state.audioEnabled) return;
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          // Crisp mechanical click + filtered white noise burst
+          const bufferSize = Math.floor(ctx.sampleRate * 0.07);
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.22));
+          }
+          const noise = ctx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 2400;
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          noise.start(now);
+
+          const click = ctx.createOscillator();
+          const cGain = ctx.createGain();
+          click.type = 'square';
+          click.frequency.setValueAtTime(1800, now);
+          click.frequency.exponentialRampToValueAtTime(320, now + 0.035);
+          cGain.gain.setValueAtTime(0.06, now);
+          cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+          click.connect(cGain);
+          cGain.connect(ctx.destination);
+          click.start(now);
+          click.stop(now + 0.045);
+        } catch (_) {}
+      }
+
+      function speakVoice(text) {
+        if (!state.voiceEnabled || typeof window.speechSynthesis === 'undefined') return;
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = 'en-US';
+          utter.rate = 1.05;
+          utter.pitch = 0.95;
+          utter.volume = 0.85;
+          window.speechSynthesis.speak(utter);
+        } catch (_) {}
+      }
+
+      // =========================================================================
+      // 5. UTILITY & MATH HELPERS
+      // =========================================================================
+      function nowHMS() {
+        const d = new Date();
+        return d.toTimeString().slice(0, 8);
+      }
+
+      function safeNum(val, fallback = 0) {
+        const n = Number(val);
+        return Number.isFinite(n) ? n : fallback;
+      }
+
+      function haversineMeters(lat1, lng1, lat2, lng2) {
+        const R = 6371000;
+        const toRad = (deg) => (deg * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function computeBatteryPct(volts, mode) {
+        const v = safeNum(volts, 0);
+        if (v <= 0) return 0;
+        const minV = mode === '2S' ? 6.6 : 3.3;
+        const maxV = mode === '2S' ? 8.4 : 4.2;
+        const pct = ((v - minV) / (maxV - minV)) * 100;
+        return Math.max(0, Math.min(100, Math.round(pct)));
+      }
+
+      function rssiToBars(rssi) {
+        const r = safeNum(rssi, -120);
+        if (r >= -65) return 5;
+        if (r >= -75) return 4;
+        if (r >= -85) return 3;
+        if (r >= -95) return 2;
+        if (r >= -105) return 1;
+        return 0;
+      }
+
+      function createCirclePolygon(lng, lat, radiusMeters, steps = 40) {
+        const coords = [];
+        const earthR = 6378137;
+        const latRad = (lat * Math.PI) / 180;
+        for (let i = 0; i <= steps; i++) {
+          const theta = (i / steps) * 2 * Math.PI;
+          const dLat = (radiusMeters * Math.cos(theta)) / earthR;
+          const dLng = (radiusMeters * Math.sin(theta)) / (earthR * Math.cos(latRad));
+          coords.push([lng + (dLng * 180) / Math.PI, lat + (dLat * 180) / Math.PI]);
+        }
+        return {
+          type: 'Feature',
+          geometry: { type: 'Polygon', coordinates: [coords] },
+          properties: {},
+        };
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // =========================================================================
+      // 6. ROBUST EVENT LOGGING (NEVER SHOWS [object Object])
+      // =========================================================================
+      function parseLogEntry(entry) {
+        if (entry == null) return null;
+        if (typeof entry === 'string') {
+          return { time: nowHMS(), level: 'INFO', msg: entry };
+        }
+        if (typeof entry === 'object') {
+          const t = entry.time || entry.timestamp || entry.ts || nowHMS();
+          const lvl = String(entry.level || entry.type || 'INFO').toUpperCase();
+          let msg = entry.msg ?? entry.message ?? entry.text ?? '';
+          if (typeof msg === 'object') {
+            try { msg = JSON.stringify(msg); } catch (_) { msg = String(msg); }
+          }
+          return { time: String(t), level: lvl, msg: String(msg) };
+        }
+        return { time: nowHMS(), level: 'INFO', msg: String(entry) };
+      }
+
+      function appendLog(level, msg, timeOverride) {
+        const item = {
+          time: timeOverride || nowHMS(),
+          level: String(level || 'INFO').toUpperCase(),
+          msg: typeof msg === 'object' ? JSON.stringify(msg) : String(msg),
+        };
+        state.localLogs.push(item);
+        if (state.localLogs.length > 150) {
+          state.localLogs.shift();
+        }
+        renderLogItem(item);
+      }
+
+      function renderLogItem(item) {
+        const div = document.createElement('div');
+        let lvlColor = 'text-sky-400';
+        if (item.level === 'WARN' || item.level === 'WARNING') lvlColor = 'text-amber-400';
+        else if (item.level === 'ERR' || item.level === 'ERROR') lvlColor = 'text-red-400';
+        else if (item.level === 'TC' || item.level === 'UPLINK') lvlColor = 'text-teal-300';
+        else if (item.level === 'IMG' || item.level === 'PAYLOAD') lvlColor = 'text-emerald-300';
+
+        div.className = 'break-words';
+        div.innerHTML =
+          `<span class="text-slate-500">[${escapeHtml(item.time)}]</span> ` +
+          `<span class="${lvlColor} font-semibold">[${escapeHtml(item.level)}]</span> ` +
+          `<span class="text-slate-200">${escapeHtml(item.msg)}</span>`;
+
+        dom.logContainer.appendChild(div);
+        while (dom.logContainer.children.length > 150) {
+          dom.logContainer.removeChild(dom.logContainer.firstChild);
+        }
+        dom.logContainer.scrollTop = dom.logContainer.scrollHeight;
+      }
+
+      function ingestBackendLogs(logs) {
+        if (!Array.isArray(logs)) return;
+        logs.forEach((raw) => {
+          const parsed = parseLogEntry(raw);
+          if (!parsed || !parsed.msg) return;
+          const key = `${parsed.time}|${parsed.level}|${parsed.msg}`;
+          if (!state.seenBackendLogKeys.has(key)) {
+            state.seenBackendLogKeys.add(key);
+            if (state.seenBackendLogKeys.size > 400) {
+              const first = state.seenBackendLogKeys.values().next().value;
+              state.seenBackendLogKeys.delete(first);
+            }
+            appendLog(parsed.level, parsed.msg, parsed.time);
+          }
+        });
+      }
+
+      // =========================================================================
+      // 7. MAPLIBRE GL JS 3D GLOBE INITIALIZATION
+      // =========================================================================
+      function initMap() {
+        if (typeof maplibregl === 'undefined') {
+          appendLog('WARN', 'MapLibre GL JS CDN unavailable offline. Telemetry & Demo HUD remain operational.');
+          return;
+        }
+        const map = new maplibregl.Map({
+          container: 'map',
+          maxZoom: 22,
+          minZoom: 1,
+          center: ORBIT_VIEW.center,
+          zoom: ORBIT_VIEW.zoom,
+          pitch: ORBIT_VIEW.pitch,
+          bearing: ORBIT_VIEW.bearing,
+          antialias: true,
+          style: {
+            version: 8,
+            projection: { type: 'globe' },
+            sources: {
+              'esri-imagery': {
+                type: 'raster',
+                tiles: [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                ],
+                tileSize: 256,
+                maxzoom: 19,
+                attribution: 'Esri World Imagery',
+              },
+            },
+            layers: [
+              {
+                id: 'esri-imagery-layer',
+                type: 'raster',
+                source: 'esri-imagery',
+                minzoom: 0,
+                maxzoom: 22,
+              },
+            ],
+          },
+        });
+
+        state.map = map;
+
+        map.on('style.load', () => {
+          try {
+            if (typeof map.setProjection === 'function') {
+              map.setProjection({ type: 'globe' });
+            }
+          } catch (_) {}
+
+          try {
+            if (typeof map.setSky === 'function') {
+              map.setSky({
+                'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0],
+              });
+            }
+          } catch (_) {}
+
+          // 1. Target Zone UET Kiều Mai Neon Cyan Wireframe
+          map.addSource('uet-target-zone', {
+            type: 'geojson',
+            data: {
+              type: 'Feature',
+              geometry: { type: 'Polygon', coordinates: UET_POLYGON_COORDS },
+              properties: { name: 'UET KIỀU MAI // TARGET ZONE' },
+            },
+          });
+
+          map.addLayer({
+            id: 'uet-zone-fill',
+            type: 'fill',
+            source: 'uet-target-zone',
+            paint: {
+              'fill-color': '#38BDF8',
+              'fill-opacity': 0.08,
+            },
+          });
+
+          map.addLayer({
+            id: 'uet-zone-glow',
+            type: 'line',
+            source: 'uet-target-zone',
+            paint: {
+              'line-color': '#38BDF8',
+              'line-width': 6,
+              'line-blur': 6,
+              'line-opacity': 0.55,
+            },
+          });
+
+          map.addLayer({
+            id: 'uet-zone-wireframe',
+            type: 'line',
+            source: 'uet-target-zone',
+            paint: {
+              'line-color': '#7DD3FC',
+              'line-width': 2,
+              'line-dasharray': [4, 2],
+            },
+          });
+
+          // Floating Target Zone Label Marker
+          const tzEl = document.createElement('div');
+          tzEl.className = 'target-zone-label';
+          tzEl.innerHTML =
+            '<span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>' +
+            '<span>UET KIỀU MAI // TARGET ZONE</span>';
+          new maplibregl.Marker({ element: tzEl, anchor: 'bottom' })
+            .setLngLat([UET_TARGET.lng, 21.04118])
+            .addTo(map);
+
+          // 2. HDOP Accuracy Circle GeoJSON Source & Layers
+          map.addSource('sat-hdop', {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: [] },
+          });
+
+          map.addLayer({
+            id: 'sat-hdop-fill',
+            type: 'fill',
+            source: 'sat-hdop',
+            paint: {
+              'fill-color': '#38BDF8',
+              'fill-opacity': 0.12,
+            },
+          });
+
+          map.addLayer({
+            id: 'sat-hdop-line',
+            type: 'line',
+            source: 'sat-hdop',
+            paint: {
+              'line-color': '#38BDF8',
+              'line-width': 1.2,
+              'line-dasharray': [2, 2],
+              'line-opacity': 0.75,
+            },
+          });
+
+          // 3. Smoothed Ground Track Polyline Source & Layers
+          map.addSource('sat-track', {
+            type: 'geojson',
+            data: {
+              type: 'Feature',
+              geometry: { type: 'LineString', coordinates: [] },
+              properties: {},
+            },
+          });
+
+          map.addLayer({
+            id: 'sat-track-glow',
+            type: 'line',
+            source: 'sat-track',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': '#38BDF8',
+              'line-width': 8,
+              'line-blur': 6,
+              'line-opacity': 0.5,
+            },
+          });
+
+          map.addLayer({
+            id: 'sat-track-core',
+            type: 'line',
+            source: 'sat-track',
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+              'line-color': '#E0F2FE',
+              'line-width': 2.5,
+              'line-opacity': 0.95,
+            },
+          });
+
+          // 4. Satellite Radar DOM Marker
+          const satEl = document.createElement('div');
+          satEl.className = 'sat-marker-wrap';
+          satEl.innerHTML =
+            '<div class="sat-label-tag">UET-1U</div>' +
+            '<div class="sat-radar-ring"></div>' +
+            '<div class="sat-radar-ring-2"></div>' +
+            '<div class="sat-core"></div>';
+          state.satCoreEl = satEl.querySelector('.sat-core');
+          state.satMarker = new maplibregl.Marker({ element: satEl, anchor: 'center' })
+            .setLngLat([UET_TARGET.lng, UET_TARGET.lat])
+            .addTo(map);
+
+          state.mapReady = true;
+          appendLog('INFO', '3D Globe WebGL engine initialized (Esri World Imagery, maxZoom 22).');
+        });
+      }
+
+      function updateMapVisuals(lat, lng, hdop, trackCoords, gnssFix) {
+        if (!state.mapReady || !state.map) return;
+        const validCoord = Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001);
+
+        if (validCoord) {
+          state.satMarker.setLngLat([lng, lat]);
+          if (state.satCoreEl) {
+            state.satCoreEl.classList.toggle('warn', !gnssFix);
+          }
+
+          // HDOP Accuracy Ring (radius in meters)
+          const radiusM = Math.max(1.5, Math.min(80, safeNum(hdop, 1.5) * 2.5));
+          const hdopSrc = state.map.getSource('sat-hdop');
+          if (hdopSrc) {
+            hdopSrc.setData(createCirclePolygon(lng, lat, radiusM));
+          }
+
+          if (state.autoFollow && state.isLive) {
+            state.map.easeTo({
+              center: [lng, lat],
+              duration: 900,
+              easing: (t) => t,
+            });
+          }
+        }
+
+        const trackSrc = state.map.getSource('sat-track');
+        if (trackSrc && Array.isArray(trackCoords)) {
+          trackSrc.setData({
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: trackCoords.length >= 2 ? trackCoords : [],
+            },
+            properties: {},
+          });
+        }
+      }
+
+      function triggerScanFootprint(lat, lng) {
+        if (!state.mapReady || !state.map) return;
+        const useLat = Number.isFinite(lat) && Math.abs(lat) > 0.0001 ? lat : UET_TARGET.lat;
+        const useLng = Number.isFinite(lng) && Math.abs(lng) > 0.0001 ? lng : UET_TARGET.lng;
+
+        const el = document.createElement('div');
+        el.className = 'scan-footprint-wrap';
+        el.innerHTML =
+          '<div class="scan-footprint-box"></div>' +
+          '<div class="scan-footprint-ring"></div>';
+
+        const pulseMarker = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([useLng, useLat])
+          .addTo(state.map);
+
+        setTimeout(() => {
+          pulseMarker.remove();
+        }, 1600);
+      }
+
+      // =========================================================================
+      // 8. GEOTAGGED GALLERY & PHOTO PINS
+      // =========================================================================
+      function addGeotaggedImage(item) {
+        state.gallery.unshift(item);
+        if (state.gallery.length > 40) {
+          const removed = state.gallery.pop();
+          const m = state.photoPinMarkers.get(removed.id);
+          if (m) {
+            m.remove();
+            state.photoPinMarkers.delete(removed.id);
+          }
+        }
+
+        // Pin Camera Icon on Map
+        if (state.mapReady && state.map && Number.isFinite(item.lat) && Number.isFinite(item.lng)) {
+          const pinEl = document.createElement('div');
+          pinEl.className = 'photo-pin';
+          pinEl.title = `IMG #${item.seq} @ ${item.lat.toFixed(6)}, ${item.lng.toFixed(6)} (${item.time})`;
+          pinEl.innerHTML =
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">' +
+            '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>' +
+            '<circle cx="12" cy="13" r="4"/></svg>';
+
+          pinEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectGalleryImage(item.id, true);
+          });
+
+          const marker = new maplibregl.Marker({ element: pinEl, anchor: 'center' })
+            .setLngLat([item.lng, item.lat])
+            .addTo(state.map);
+          state.photoPinMarkers.set(item.id, marker);
+        }
+
+        renderGalleryStrip();
+        if (state.isLive) {
+          selectGalleryImage(item.id, false);
+        }
+      }
+
+      function renderGalleryStrip() {
+        dom.lblGalleryCount.textContent = `${state.gallery.length} PINNED`;
+        if (state.gallery.length === 0) {
+          dom.galleryStrip.innerHTML =
+            '<div class="font-mono text-[9px] text-slate-500 italic py-2">No geotagged captures yet.</div>';
+          return;
+        }
+
+        dom.galleryStrip.innerHTML = '';
+        state.gallery.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isActive = item.id === state.activeImageId;
+          btn.className =
+            `relative shrink-0 w-16 h-12 rounded overflow-hidden border transition cursor-pointer ` +
+            (isActive
+              ? 'border-sky-400 ring-1 ring-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.5)]'
+              : 'border-white/15 hover:border-sky-400/60 opacity-80 hover:opacity-100');
+
+          btn.innerHTML =
+            `<img src="${item.src}" alt="IMG ${item.seq}" class="w-full h-full object-cover" />` +
+            `<span class="absolute bottom-0 inset-x-0 bg-black/75 font-mono text-[8px] text-sky-200 px-1 truncate">#${item.seq}</span>`;
+
+          btn.addEventListener('click', () => {
+            selectGalleryImage(item.id, true);
+          });
+          dom.galleryStrip.appendChild(btn);
+        });
+      }
+
+      function selectGalleryImage(id, flyToPin) {
+        const item = state.gallery.find((g) => g.id === id);
+        if (!item) return;
+        state.activeImageId = id;
+
+        dom.camImg.src = item.src;
+        dom.camImg.classList.remove('hidden');
+        dom.camEmpty.classList.add('hidden');
+        dom.camGeotag.textContent = `${item.lat.toFixed(6)}°, ${item.lng.toFixed(6)}°`;
+        dom.camTime.textContent = item.time;
+        dom.camStatusBadge.textContent = `IMG #${item.seq}`;
+        dom.camStatusBadge.className = 'px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300';
+
+        dom.modalImg.src = item.src;
+        dom.modalGeotag.textContent = `IMG #${item.seq} · ${item.lat.toFixed(6)}°, ${item.lng.toFixed(6)}° · ${item.time}`;
+
+        // Highlight active pin
+        state.photoPinMarkers.forEach((marker, pinId) => {
+          const el = marker.getElement();
+          if (el) el.classList.toggle('active', pinId === id);
+        });
+
+        renderGalleryStrip();
+
+        if (flyToPin && state.mapReady && state.map) {
+          state.map.flyTo({
+            center: [item.lng, item.lat],
+            zoom: Math.max(state.map.getZoom(), 20.2),
+            duration: 900,
+          });
+        }
+      }
+
+      function applySpectralFilter(filterKey) {
+        state.activeFilter = filterKey;
+        const classMap = {
+          true: 'filter-true',
+          ndvi: 'filter-ndvi',
+          thermal: 'filter-thermal',
+          edge: 'filter-edge',
+        };
+        const labelMap = {
+          true: 'TRUE COLOR',
+          ndvi: 'NDVI SIM',
+          thermal: 'THERMAL',
+          edge: 'EDGE',
+        };
+
+        ['filter-true', 'filter-ndvi', 'filter-thermal', 'filter-edge'].forEach((c) => {
+          dom.camImg.classList.remove(c);
+          dom.modalImg.classList.remove(c);
+        });
+        dom.camImg.classList.add(classMap[filterKey]);
+        dom.modalImg.classList.add(classMap[filterKey]);
+        dom.camFilterBadge.textContent = labelMap[filterKey];
+
+        document.querySelectorAll('.filter-btn').forEach((btn) => {
+          const active = btn.dataset.filter === filterKey;
+          btn.className = active
+            ? 'filter-btn py-1 rounded bg-sky-500/25 border border-sky-400/60 text-white font-semibold cursor-pointer'
+            : 'filter-btn py-1 rounded bg-white/5 border border-white/10 text-slate-400 hover:text-white cursor-pointer';
+        });
+      }
+
+      function downloadCurrentImage() {
+        const active = state.gallery.find((g) => g.id === state.activeImageId);
+        if (!active) {
+          appendLog('WARN', 'No image available to download.');
+          return;
+        }
+        const a = document.createElement('a');
+        a.href = active.src;
+        a.download = `VNU_UET_1U_IMG_${active.seq}_${active.time.replace(/:/g, '')}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        appendLog('INFO', `Downloaded geotagged image #${active.seq} (${state.activeFilter.toUpperCase()}).`);
+      }
+
+      // =========================================================================
+      // 9. HUD RENDERING (SYNCS LIVE & REPLAY FRAMES)
+      // =========================================================================
+      function renderTelemetryFrame(frame) {
+        if (!frame) return;
+
+        // MQTT Badge
+        const mqttOk = Boolean(frame.mqtt_connected);
+        dom.txtMqtt.textContent = `MQTT: ${frame.mqtt_status || (mqttOk ? 'ONLINE' : 'OFFLINE')}`;
+        dom.badgeMqtt.className = mqttOk
+          ? 'px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-300 flex items-center gap-1.5'
+          : 'px-2 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-red-400 flex items-center gap-1.5';
+        dom.dotMqtt.className = mqttOk
+          ? 'w-1.5 h-1.5 rounded-full bg-sky-400'
+          : 'w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse';
+
+        // GNSS Badge
+        const gnssOk = Boolean(frame.gnss_fix);
+        dom.txtGnss.textContent = `GNSS: ${frame.gnss_status || (gnssOk ? '3D FIX' : 'NO FIX')}`;
+        dom.badgeGnss.className = gnssOk
+          ? 'px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-300 flex items-center gap-1.5'
+          : 'px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-400 flex items-center gap-1.5';
+        dom.dotGnss.className = gnssOk
+          ? 'w-1.5 h-1.5 rounded-full bg-sky-400'
+          : 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse';
+
+        // EPS: Battery
+        const battV = safeNum(frame.batt, 0);
+        const pct = computeBatteryPct(battV, state.battMode);
+        dom.lblBattMode.textContent = state.battMode;
+        dom.valBattV.textContent = battV > 0 ? `${battV.toFixed(2)} V` : '--.-- V';
+        dom.valBattPct.textContent = battV > 0 ? `${pct}%` : '--%';
+        dom.barBatt.style.width = `${pct}%`;
+
+        if (battV > 0 && pct <= 15) {
+          dom.barBatt.className = 'h-full bg-red-500 transition-all duration-500 rounded-full';
+          dom.valBattPct.className = 'text-red-400 font-bold text-[10px]';
+        } else if (battV > 0 && pct <= 25) {
+          dom.barBatt.className = 'h-full bg-amber-400 transition-all duration-500 rounded-full';
+          dom.valBattPct.className = 'text-amber-400 font-bold text-[10px]';
+        } else {
+          dom.barBatt.className = 'h-full bg-sky-400 transition-all duration-500 rounded-full';
+          dom.valBattPct.className = 'text-sky-400 font-semibold text-[10px]';
+        }
+
+        // EPS: OBC Thermal
+        const temp = safeNum(frame.temp, 0);
+        dom.valTemp.textContent = temp > 0 ? `${temp.toFixed(1)}°C` : '--.-°C';
+        const tempPct = Math.max(0, Math.min(100, (temp / 85) * 100));
+        dom.barTemp.style.width = `${tempPct}%`;
+        if (temp >= 75) {
+          dom.barTemp.className = 'h-full bg-red-500 transition-all duration-500';
+          dom.lblTempState.textContent = 'CRIT';
+          dom.lblTempState.className = 'font-mono text-[9px] text-red-400 font-bold';
+        } else if (temp >= 60) {
+          dom.barTemp.className = 'h-full bg-amber-400 transition-all duration-500';
+          dom.lblTempState.textContent = 'HIGH';
+          dom.lblTempState.className = 'font-mono text-[9px] text-amber-400 font-bold';
+        } else {
+          dom.barTemp.className = 'h-full bg-sky-400 transition-all duration-500';
+          dom.lblTempState.textContent = 'NOM';
+          dom.lblTempState.className = 'font-mono text-[9px] text-sky-400';
+        }
+
+        // EPS: 4G LTE RSSI 5-Bar Meter
+        const rssi = safeNum(frame.rssi, -120);
+        const bars = rssiToBars(rssi);
+        dom.valRssi.textContent = rssi > -120 ? `${Math.round(rssi)} dBm` : '--- dBm';
+        const barEls = dom.rssiBars.children;
+        for (let i = 0; i < barEls.length; i++) {
+          const lit = i < bars;
+          let colorCls = 'bg-white/15';
+          if (lit) {
+            colorCls = bars <= 1 ? 'bg-red-500' : bars === 2 ? 'bg-amber-400' : 'bg-sky-400';
+          }
+          barEls[i].className = `w-1 rounded-sm transition-colors ${['h-1.5', 'h-2', 'h-2.5', 'h-3', 'h-4'][i]} ${colorCls}`;
+        }
+        dom.lblRssiState.textContent = bars >= 4 ? '4G STRONG' : bars >= 2 ? '4G NOMINAL' : '4G WEAK';
+
+        // GNSS: Coordinates & Metrics
+        const lat = safeNum(frame.lat, NaN);
+        const lng = safeNum(frame.lng, NaN);
+        dom.valLat.textContent = Number.isFinite(lat) ? `${lat.toFixed(6)}°` : '--.------°';
+        dom.valLng.textContent = Number.isFinite(lng) ? `${lng.toFixed(6)}°` : '---.------°';
+        dom.valAlt.textContent = `${safeNum(frame.alt, 0).toFixed(1)} m`;
+        dom.valSpeed.textContent = `${safeNum(frame.speed, 0).toFixed(2)} m/s`;
+        dom.valSats.textContent = `${Math.round(safeNum(frame.sats, 0))}`;
+        dom.valHdop.textContent = `${safeNum(frame.hdop, 0).toFixed(2)}`;
+        dom.valPkt.textContent = `${Math.round(safeNum(frame.packet_count, 0))}`;
+        dom.valDist.textContent = `${safeNum(frame.total_distance_m, 0).toFixed(1)} m`;
+        dom.valLastTlm.textContent = frame.last_telemetry_time || frame.recordedAt || '--:--:--';
+        dom.valImgMeta.textContent = `SEQ #${safeNum(frame.image_seq, 0)} · ${safeNum(frame.image_count, state.gallery.length)} IMG`;
+
+        // Map Update
+        updateMapVisuals(lat, lng, frame.hdop, frame.trackSnapshot, gnssOk);
+
+        // Sync Camera Image for Replay Mode
+        if (!state.isLive) {
+          if (frame.activeImageId) {
+            const imgObj = state.gallery.find((g) => g.id === frame.activeImageId);
+            if (imgObj) {
+              dom.camImg.src = imgObj.src;
+              dom.camImg.classList.remove('hidden');
+              dom.camEmpty.classList.add('hidden');
+              dom.camGeotag.textContent = `${imgObj.lat.toFixed(6)}°, ${imgObj.lng.toFixed(6)}°`;
+              dom.camTime.textContent = imgObj.time;
+              dom.camStatusBadge.textContent = `REPLAY #${imgObj.seq}`;
+              dom.camStatusBadge.className = 'px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300';
+            }
+          } else {
+            dom.camImg.classList.add('hidden');
+            dom.camEmpty.classList.remove('hidden');
+            dom.camGeotag.textContent = 'NO IMAGE AT FRAME';
+            dom.camTime.textContent = frame.recordedAt || '--:--:--';
+            dom.camStatusBadge.textContent = 'REPLAY';
+          }
+        }
+      }
+
+      // =========================================================================
+      // 10. TELEMETRY INGESTION (EMA FILTER + HISTORY RECORDING + ALERTS)
+      // =========================================================================
+      function ingestTelemetry(raw, isDemo = false) {
+        const rawLat = safeNum(raw.lat, NaN);
+        const rawLng = safeNum(raw.lng, NaN);
+        const validCoord = Number.isFinite(rawLat) && Number.isFinite(rawLng) && (Math.abs(rawLat) > 0.0001 || Math.abs(rawLng) > 0.0001);
+
+        // Apply EMA smoothing (alpha = 0.35)
+        if (validCoord) {
+          if (state.emaLat === null || state.emaLng === null) {
+            state.emaLat = rawLat;
+            state.emaLng = rawLng;
+          } else {
+            state.emaLat = EMA_ALPHA * rawLat + (1 - EMA_ALPHA) * state.emaLat;
+            state.emaLng = EMA_ALPHA * rawLng + (1 - EMA_ALPHA) * state.emaLng;
+          }
+
+          // Rebuild smoothed track if backend sends full track array on initial load
+          if (Array.isArray(raw.track) && raw.track.length > 0 && state.smoothedTrack.length === 0) {
+            let sLat = null;
+            let sLng = null;
+            raw.track.forEach((pt) => {
+              if (Array.isArray(pt) && pt.length >= 2) {
+                const pLat = safeNum(pt[0], NaN);
+                const pLng = safeNum(pt[1], NaN);
+                if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
+                  sLat = sLat === null ? pLat : EMA_ALPHA * pLat + (1 - EMA_ALPHA) * sLat;
+                  sLng = sLng === null ? pLng : EMA_ALPHA * pLng + (1 - EMA_ALPHA) * sLng;
+                  state.smoothedTrack.push([sLng, sLat]);
+                }
+              }
+            });
+          } else {
+            const last = state.smoothedTrack[state.smoothedTrack.length - 1];
+            if (!last || haversineMeters(last[1], last[0], state.emaLat, state.emaLng) > 0.35) {
+              state.smoothedTrack.push([state.emaLng, state.emaLat]);
+              if (state.smoothedTrack.length > 1200) state.smoothedTrack.shift();
+            }
+          }
+        }
+
+        // Audio / Voice alerts on transitions
+        const gnssFix = Boolean(raw.gnss_fix);
+        if (gnssFix && !state.lastGnssFix) {
+          appendLog('INFO', 'GNSS 3D Fix acquired.');
+          speakVoice('GNSS 3D Fix Acquired');
+        }
+        state.lastGnssFix = gnssFix;
+
+        const battPct = computeBatteryPct(raw.batt, state.battMode);
+        if (safeNum(raw.batt, 0) > 0 && battPct <= 20 && Date.now() - state.lastLowBattWarnTime > 30000) {
+          state.lastLowBattWarnTime = Date.now();
+          appendLog('WARN', `Low battery warning: ${safeNum(raw.batt).toFixed(2)}V (${battPct}%).`);
+          speakVoice('Warning: Low Battery');
+        }
+
+        // Check for new OV2640 image from Flask backend
+        if (!isDemo && raw.image_exists && safeNum(raw.image_seq, 0) > state.lastImageSeq) {
+          state.lastImageSeq = safeNum(raw.image_seq, 0);
+          const ts = Date.now();
+          const imgSrc = `/static/latest.jpg?t=${ts}`;
+          const imgLat = state.emaLat ?? UET_TARGET.lat;
+          const imgLng = state.emaLng ?? UET_TARGET.lng;
+          const imgTime = raw.last_image_time || nowHMS();
+
+          addGeotaggedImage({
+            id: `img-${state.lastImageSeq}-${ts}`,
+            seq: state.lastImageSeq,
+            src: imgSrc,
+            lat: imgLat,
+            lng: imgLng,
+            alt: safeNum(raw.alt, 0),
+            time: imgTime,
+            timestamp: ts,
+          });
+          setCapturingUI(false);
+          triggerScanFootprint(imgLat, imgLng);
+          playShutter();
+          appendLog('IMG', `Downlink OV2640 image #${state.lastImageSeq} received @ ${imgLat.toFixed(6)}, ${imgLng.toFixed(6)}.`);
+          speakVoice('Downlink Image Received');
+        }
+
+        // Ingest Flask backend logs safely
+        if (raw.logs) {
+          ingestBackendLogs(raw.logs);
+        }
+
+        // Build frame snapshot for Mission Replay Timeline
+        const latestGalleryId = state.gallery.length > 0 ? state.gallery[0].id : null;
+        const frameSnapshot = {
+          ...raw,
+          lat: state.emaLat ?? rawLat,
+          lng: state.emaLng ?? rawLng,
+          trackSnapshot: state.smoothedTrack.slice(),
+          activeImageId: latestGalleryId,
+          recordedAt: raw.last_telemetry_time || nowHMS(),
+        };
+
+        state.history.push(frameSnapshot);
+        if (state.history.length > 600) state.history.shift();
+
+        // Update Timeline Scrubber bounds
+        dom.timelineScrubber.max = Math.max(0, state.history.length - 1);
+        if (state.isLive) {
+          state.replayIndex = state.history.length - 1;
+          dom.timelineScrubber.value = state.replayIndex;
+          updateTimelineLabel();
+          renderTelemetryFrame(frameSnapshot);
+          playPing();
+        } else {
+          updateTimelineLabel();
+        }
+      }
+
+      // =========================================================================
+      // 11. FLASK BACKEND POLLING & TELECOMMANDS (TT&C)
+      // =========================================================================
+      async function pollTelemetryLoop() {
+        if (!state.demoActive) {
+          try {
+            const res = await fetch('/api/telemetry', { cache: 'no-store' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            state.backendOfflineLogged = false;
+            ingestTelemetry(data, false);
+          } catch (_) {
+            if (!state.backendOfflineLogged) {
+              state.backendOfflineLogged = true;
+              appendLog('WARN', 'Flask backend (/api/telemetry) unreachable. Activate DEMO MISSION to simulate flight.');
+            }
+          }
+        }
+        state.pollTimer = setTimeout(pollTelemetryLoop, POLL_INTERVAL_MS);
+      }
+
+      function setCapturingUI(active) {
+        state.capturing = active;
+        [dom.btnCaptureTop, dom.btnCaptureCam, dom.camFrame].forEach((el) => {
+          if (el) el.classList.toggle('capturing-pulse', active);
+        });
+        if (active) {
+          dom.camStatusBadge.textContent = 'CAPTURING...';
+          dom.camStatusBadge.className = 'px-1.5 py-0.5 rounded bg-sky-500/30 border border-sky-400 text-sky-200 animate-pulse';
+        }
+      }
+
+      async function sendTelecommand(cmd) {
+        ensureAudioContext();
+        playBeep();
+
+        if (cmd === 'CAPTURE') {
+          setCapturingUI(true);
+          appendLog('TC', '[TC UPLINK] Sent CAPTURE command');
+          speakVoice('Command Capture Sent');
+
+          // Demo Mode immediate capture
+          if (state.demoActive) {
+            setTimeout(() => {
+              generateDemoCapture();
+            }, 420);
+            return;
+          }
+        } else if (cmd === 'AUTO_ON' || cmd === 'AUTO_OFF') {
+          appendLog('TC', `[TC UPLINK] Sent ${cmd} command`);
+          if (state.demoActive) return;
+        }
+
+        try {
+          const res = await fetch('/api/cmd', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cmd }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (cmd === 'CAPTURE') {
+            // Failsafe clear pulse after 8s if satellite doesn't respond
+            setTimeout(() => {
+              if (state.capturing) setCapturingUI(false);
+            }, 8000);
+          }
+        } catch (err) {
+          appendLog('WARN', `[TC UPLINK] Backend /api/cmd failed (${err.message}).`);
+          if (cmd === 'CAPTURE') {
+            setTimeout(() => setCapturingUI(false), 1200);
+          }
+        }
+      }
+
+      async function clearTrackHistory() {
+        state.smoothedTrack = [];
+        state.emaLat = null;
+        state.emaLng = null;
+        state.demoDistM = 0;
+        state.demoPrevLatLng = null;
+
+        if (state.mapReady && state.map) {
+          const trackSrc = state.map.getSource('sat-track');
+          if (trackSrc) {
+            trackSrc.setData({
+              type: 'Feature',
+              geometry: { type: 'LineString', coordinates: [] },
+              properties: {},
+            });
+          }
+        }
+        dom.valDist.textContent = '0.0 m';
+        appendLog('INFO', 'Cleared ground track history.');
+
+        if (!state.demoActive) {
+          try {
+            await fetch('/api/track/clear', { method: 'POST' });
+          } catch (_) {}
+        }
+      }
+
+      // =========================================================================
+      // 12. DEMO MISSION SIMULATOR + SYNTHETIC SATELLITE CANVAS IMAGERY
+      // =========================================================================
+      function renderSyntheticSatelliteImage(seq, lat, lng) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = 480;
+        const ctx = canvas.getContext('2d');
+
+        // Base terrain (campus concrete & soil)
+        ctx.fillStyle = '#334139';
+        ctx.fillRect(0, 0, 640, 480);
+
+        // Subtle angle variation per shot
+        ctx.save();
+        ctx.translate(320, 240);
+        ctx.rotate(((seq * 13) % 360) * (Math.PI / 180) * 0.08);
+        ctx.translate(-320, -240);
+
+        // Greenery patches (great contrast for NDVI filter!)
+        const seed = seq * 37;
+        for (let i = 0; i < 18; i++) {
+          const gx = ((seed + i * 97) % 620) + 10;
+          const gy = ((seed + i * 61) % 440) + 20;
+          const gr = 24 + ((i * 19) % 44);
+          const grad = ctx.createRadialGradient(gx, gy, 4, gx, gy, gr);
+          grad.addColorStop(0, '#2e7d32');
+          grad.addColorStop(0.65, '#1b5e20');
+          grad.addColorStop(1, 'rgba(27,94,32,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Main campus road / corridor
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(0, 210, 640, 56);
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+        ctx.setLineDash([14, 10]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 238);
+        ctx.lineTo(640, 238);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // UET Campus Building Roofs (bright concrete/metal for Thermal & Edge filters)
+        const buildings = [
+          { x: 55, y: 45, w: 230, h: 120, roof: '#94A3B8', hot: true },
+          { x: 350, y: 55, w: 210, h: 110, roof: '#CBD5E1', hot: false },
+          { x: 110, y: 300, w: 390, h: 115, roof: '#B0BEC5', hot: true },
+        ];
+        buildings.forEach((b) => {
+          // Drop shadow
+          ctx.fillStyle = 'rgba(0,0,0,0.45)';
+          ctx.fillRect(b.x + 10, b.y + 10, b.w, b.h);
+          // Roof
+          ctx.fillStyle = b.roof;
+          ctx.fillRect(b.x, b.y, b.w, b.h);
+          // Roof ribs / HVAC units
+          ctx.strokeStyle = '#64748B';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(b.x + 6, b.y + 6, b.w - 12, b.h - 12);
+          if (b.hot) {
+            ctx.fillStyle = '#F8FAFC';
+            ctx.fillRect(b.x + 24, b.y + 22, 34, 22);
+            ctx.fillRect(b.x + b.w - 64, b.y + 22, 34, 22);
+          }
+        });
+
+        // Subtle sensor noise grain
+        for (let n = 0; n < 450; n++) {
+          const nx = (seed * 11 + n * 73) % 640;
+          const ny = (seed * 17 + n * 41) % 480;
+          ctx.fillStyle = n % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+          ctx.fillRect(nx, ny, 2, 2);
+        }
+        ctx.restore();
+
+        // Tactical Nadir Crosshair & Telemetry Stamp
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(300, 240); ctx.lineTo(340, 240);
+        ctx.moveTo(320, 220); ctx.lineTo(320, 260);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(9, 11, 16, 0.65)';
+        ctx.fillRect(10, 10, 260, 22);
+        ctx.fillStyle = '#38BDF8';
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.fillText(`OV2640 NADIR #${seq} | ${lat.toFixed(5)}, ${lng.toFixed(5)}`, 16, 25);
+
+        return canvas.toDataURL('image/jpeg', 0.88);
+      }
+
+      function generateDemoCapture() {
+        state.demoImgSeq += 1;
+        const lat = state.emaLat ?? UET_TARGET.lat;
+        const lng = state.emaLng ?? UET_TARGET.lng;
+        const ts = Date.now();
+        const timeStr = nowHMS();
+        const dataUrl = renderSyntheticSatelliteImage(state.demoImgSeq, lat, lng);
+
+        addGeotaggedImage({
+          id: `demo-img-${state.demoImgSeq}-${ts}`,
+          seq: state.demoImgSeq,
+          src: dataUrl,
+          lat,
+          lng,
+          alt: 18.5,
+          time: timeStr,
+          timestamp: ts,
+        });
+
+        setCapturingUI(false);
+        triggerScanFootprint(lat, lng);
+        playShutter();
+        appendLog('IMG', `[DEMO] OV2640 capture #${state.demoImgSeq} geotagged @ ${lat.toFixed(6)}, ${lng.toFixed(6)}.`);
+        speakVoice('Downlink Image Received');
+      }
+
+      function demoTick() {
+        if (!state.demoActive) return;
+
+        // Interpolate smoothly along DEMO_WAYPOINTS
+        const totalPts = DEMO_WAYPOINTS.length;
+        const segFloat = (state.demoStep * 0.25) % totalPts;
+        const idx0 = Math.floor(segFloat);
+        const idx1 = (idx0 + 1) % totalPts;
+        const frac = segFloat - idx0;
+
+        const baseLat = DEMO_WAYPOINTS[idx0][0] + (DEMO_WAYPOINTS[idx1][0] - DEMO_WAYPOINTS[idx0][0]) * frac;
+        const baseLng = DEMO_WAYPOINTS[idx0][1] + (DEMO_WAYPOINTS[idx1][1] - DEMO_WAYPOINTS[idx0][1]) * frac;
+
+        // Add slight realistic GPS NEO-6M micro-jitter (±1.2m) so EMA smoothing shines
+        const jitterLat = (Math.random() - 0.5) * 0.000018;
+        const jitterLng = (Math.random() - 0.5) * 0.000018;
+        const rawLat = baseLat + jitterLat;
+        const rawLng = baseLng + jitterLng;
+
+        if (state.demoPrevLatLng) {
+          state.demoDistM += haversineMeters(state.demoPrevLatLng[0], state.demoPrevLatLng[1], rawLat, rawLng);
+        }
+        state.demoPrevLatLng = [rawLat, rawLng];
+
+        state.demoStep += 1;
+        state.demoPkt += 1;
+
+        // Realistic battery drain & fluctuations
+        const baseBattMin = state.battMode === '2S' ? 6.8 : 3.4;
+        const baseBattStart = state.battMode === '2S' ? 8.15 : 4.08;
+        if (state.demoPkt === 1) state.demoBatt = baseBattStart;
+        state.demoBatt = Math.max(baseBattMin, state.demoBatt - 0.002 + (Math.random() - 0.5) * 0.008);
+        state.demoTemp = 37.5 + Math.sin(state.demoStep * 0.15) * 2.2 + (Math.random() - 0.5) * 0.6;
+        state.demoRssi = -72 + Math.round(Math.sin(state.demoStep * 0.2) * 9 + (Math.random() - 0.5) * 4);
+
+        const payload = {
+          mqtt_connected: true,
+          mqtt_status: 'SIM-LINK',
+          gnss_fix: true,
+          gnss_status: '3D FIX',
+          lat: rawLat,
+          lng: rawLng,
+          sats: 9 + (state.demoStep % 4),
+          hdop: Number((1.05 + Math.abs(Math.sin(state.demoStep * 0.3)) * 0.55).toFixed(2)),
+          alt: Number((17.8 + Math.sin(state.demoStep * 0.2) * 1.4).toFixed(1)),
+          speed: Number((1.15 + Math.random() * 0.45).toFixed(2)),
+          batt: Number(state.demoBatt.toFixed(2)),
+          temp: Number(state.demoTemp.toFixed(1)),
+          rssi: state.demoRssi,
+          total_distance_m: Number(state.demoDistM.toFixed(1)),
+          packet_count: state.demoPkt,
+          image_count: state.gallery.length,
+          image_seq: state.demoImgSeq,
+          image_exists: state.demoImgSeq > 0,
+          last_telemetry_time: nowHMS(),
+          last_image_time: state.gallery.length > 0 ? state.gallery[0].time : '--:--:--',
+        };
+
+        ingestTelemetry(payload, true);
+      }
+
+      function toggleDemoMode() {
+        ensureAudioContext();
+        state.demoActive = !state.demoActive;
+
+        if (state.demoActive) {
+          dom.dotDemo.className = 'w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse';
+          dom.txtDemo.textContent = 'DEMO: ACTIVE';
+          dom.btnDemo.className =
+            'px-2.5 py-1 rounded text-[10px] font-orbitron font-bold tracking-wider bg-teal-500/25 border border-teal-400 text-teal-200 transition cursor-pointer flex items-center gap-1.5';
+
+          appendLog('INFO', 'DEMO MISSION started — simulating 1U CubeSat pass over UET Kiều Mai.');
+
+          // Fly smoothly down to UET Kiều Mai if currently in Orbit
+          if (state.mapReady && state.map && state.map.getZoom() < 15) {
+            state.map.flyTo({
+              center: [UET_TARGET.lng, UET_TARGET.lat],
+              zoom: UET_TARGET.zoom,
+              pitch: UET_TARGET.pitch,
+              bearing: UET_TARGET.bearing,
+              duration: 2400,
+              essential: true,
+            });
+          }
+
+          demoTick();
+          state.demoTimer = setInterval(demoTick, POLL_INTERVAL_MS);
+          syncDemoAutoCapture();
+        } else {
+          clearInterval(state.demoTimer);
+          clearInterval(state.demoAutoCapTimer);
+          state.demoTimer = null;
+          state.demoAutoCapTimer = null;
+
+          dom.dotDemo.className = 'w-1.5 h-1.5 rounded-full bg-slate-500';
+          dom.txtDemo.textContent = 'DEMO MISSION';
+          dom.btnDemo.className =
+            'px-2.5 py-1 rounded text-[10px] font-orbitron font-bold tracking-wider bg-white/5 hover:bg-teal-500/20 border border-white/15 hover:border-teal-400/60 text-slate-200 transition cursor-pointer flex items-center gap-1.5';
+          appendLog('INFO', 'DEMO MISSION stopped — resuming Flask /api/telemetry polling.');
+        }
+      }
+
+      function syncDemoAutoCapture() {
+        clearInterval(state.demoAutoCapTimer);
+        state.demoAutoCapTimer = null;
+        if (state.demoActive && state.autoCapture) {
+          state.demoAutoCapTimer = setInterval(() => {
+            if (state.demoActive && state.autoCapture) {
+              generateDemoCapture();
+            }
+          }, 7500);
+        }
+      }
+
+      // =========================================================================
+      // 13. MISSION REPLAY TIMELINE ENGINE
+      // =========================================================================
+      function updateTimelineLabel() {
+        const total = state.history.length;
+        if (total === 0) {
+          dom.lblTimelineInfo.textContent = 'FRAME 0 / 0 · --:--:--';
+          return;
+        }
+        const idx = Math.max(0, Math.min(total - 1, state.replayIndex));
+        const f = state.history[idx];
+        dom.lblTimelineInfo.textContent = `FRAME ${idx + 1} / ${total} · ${f.recordedAt || '--:--:--'}`;
+      }
+
+      function setLiveMode(live) {
+        state.isLive = live;
+        if (live) {
+          stopReplayPlayback();
+          if (state.history.length > 0) {
+            state.replayIndex = state.history.length - 1;
+            dom.timelineScrubber.value = state.replayIndex;
+            renderTelemetryFrame(state.history[state.replayIndex]);
+            // Restore active image in live view
+            if (state.activeImageId) selectGalleryImage(state.activeImageId, false);
+          }
+          dom.btnLive.className =
+            'shrink-0 px-3 py-1.5 rounded text-[10px] font-orbitron font-bold tracking-widest bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 flex items-center gap-1.5 transition cursor-pointer';
+          dom.dotLive.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+          dom.txtLive.textContent = 'LIVE';
+        } else {
+          dom.btnLive.className =
+            'shrink-0 px-3 py-1.5 rounded text-[10px] font-orbitron font-bold tracking-widest bg-amber-500/20 border border-amber-400/60 text-amber-300 flex items-center gap-1.5 transition cursor-pointer';
+          dom.dotLive.className = 'w-1.5 h-1.5 rounded-full bg-amber-400';
+          dom.txtLive.textContent = 'REPLAY';
+        }
+        updateTimelineLabel();
+      }
+
+      function stopReplayPlayback() {
+        state.isPlayingReplay = false;
+        clearInterval(state.replayTimer);
+        state.replayTimer = null;
+        dom.iconReplayPlay.textContent = '▶';
+      }
+
+      function startReplayPlayback() {
+        if (state.history.length === 0) return;
+        setLiveMode(false);
+        if (state.replayIndex >= state.history.length - 1) {
+          state.replayIndex = 0;
+        }
+        state.isPlayingReplay = true;
+        dom.iconReplayPlay.textContent = '⏸';
+
+        clearInterval(state.replayTimer);
+        const intervalMs = Math.max(40, Math.round(BASE_REPLAY_MS / state.replaySpeed));
+        state.replayTimer = setInterval(() => {
+          if (state.replayIndex >= state.history.length - 1) {
+            stopReplayPlayback();
+            return;
+          }
+          state.replayIndex += 1;
+          dom.timelineScrubber.value = state.replayIndex;
+          updateTimelineLabel();
+          renderTelemetryFrame(state.history[state.replayIndex]);
+        }, intervalMs);
+      }
+
+      // =========================================================================
+      // 14. EVENT LISTENERS & UI BINDINGS
+      // =========================================================================
+      function bindUI() {
+        // Orbit & Target Fly-To
+        dom.btnOrbit.addEventListener('click', () => {
+          if (!state.mapReady) return;
+          state.autoFollow = false;
+          updateAutoFollowBtn();
+          state.map.flyTo({
+            center: ORBIT_VIEW.center,
+            zoom: ORBIT_VIEW.zoom,
+            pitch: ORBIT_VIEW.pitch,
+            bearing: ORBIT_VIEW.bearing,
+            duration: 2200,
+            essential: true,
+          });
+          appendLog('INFO', 'Camera transitioned to Global ORBIT view.');
+        });
+
+        dom.btnLockUet.addEventListener('click', () => {
+          if (!state.mapReady) return;
+          state.map.flyTo({
+            center: [UET_TARGET.lng, UET_TARGET.lat],
+            zoom: UET_TARGET.zoom,
+            pitch: UET_TARGET.pitch,
+            bearing: UET_TARGET.bearing,
+            duration: 2400,
+            essential: true,
+          });
+          appendLog('INFO', `Locked target: UET Kiều Mai (${UET_TARGET.lat}, ${UET_TARGET.lng}).`);
+        });
+
+        dom.btnMyLoc.addEventListener('click', () => {
+          if (!navigator.geolocation) {
+            appendLog('WARN', 'Browser Geolocation is not supported.');
+            return;
+          }
+          appendLog('INFO', 'Requesting operator geolocation...');
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const { latitude, longitude } = pos.coords;
+              state.autoFollow = false;
+              updateAutoFollowBtn();
+              if (state.mapReady && state.map) {
+                state.map.flyTo({
+                  center: [longitude, latitude],
+                  zoom: 18.5,
+                  pitch: 40,
+                  duration: 2000,
+                });
+              }
+              appendLog('INFO', `Centered on operator location (${latitude.toFixed(5)}, ${longitude.toFixed(5)}).`);
+            },
+            (err) => {
+              appendLog('WARN', `Geolocation denied or unavailable (${err.message}).`);
+            },
+            { enableHighAccuracy: true, timeout: 8000 }
+          );
+        });
+
+        // Demo Mode
+        dom.btnDemo.addEventListener('click', toggleDemoMode);
+
+        // Telecommands: CAPTURE NOW & AUTO ON/OFF
+        dom.btnCaptureTop.addEventListener('click', () => sendTelecommand('CAPTURE'));
+        dom.btnCaptureCam.addEventListener('click', () => sendTelecommand('CAPTURE'));
+
+        dom.btnAutoCap.addEventListener('click', () => {
+          state.autoCapture = !state.autoCapture;
+          dom.btnAutoCap.textContent = state.autoCapture ? 'AUTO: ON' : 'AUTO: OFF';
+          dom.btnAutoCap.className = state.autoCapture
+            ? 'px-2.5 py-1 rounded text-[10px] font-mono font-semibold bg-teal-500/25 border border-teal-400 text-teal-200 transition cursor-pointer'
+            : 'px-2.5 py-1 rounded text-[10px] font-mono font-semibold bg-white/5 hover:bg-white/10 border border-white/15 text-slate-300 transition cursor-pointer';
+          sendTelecommand(state.autoCapture ? 'AUTO_ON' : 'AUTO_OFF');
+          syncDemoAutoCapture();
+        });
+
+        // Audio & Voice Toggles
+        dom.btnAudio.addEventListener('click', () => {
+          ensureAudioContext();
+          state.audioEnabled = !state.audioEnabled;
+          dom.btnAudio.textContent = state.audioEnabled ? 'SFX: ON' : 'SFX: OFF';
+          dom.btnAudio.className = state.audioEnabled
+            ? 'px-2 py-1 rounded text-[10px] font-mono font-semibold bg-sky-500/15 border border-sky-400/40 text-sky-300 transition cursor-pointer'
+            : 'px-2 py-1 rounded text-[10px] font-mono font-semibold bg-white/5 border border-white/15 text-slate-400 transition cursor-pointer';
+          if (state.audioEnabled) playPing();
+        });
+
+        dom.btnVoice.addEventListener('click', () => {
+          state.voiceEnabled = !state.voiceEnabled;
+          dom.btnVoice.textContent = state.voiceEnabled ? 'VOICE: ON' : 'VOICE: OFF';
+          dom.btnVoice.className = state.voiceEnabled
+            ? 'px-2 py-1 rounded text-[10px] font-mono font-semibold bg-sky-500/15 border border-sky-400/40 text-sky-300 transition cursor-pointer'
+            : 'px-2 py-1 rounded text-[10px] font-mono font-semibold bg-white/5 border border-white/15 text-slate-400 transition cursor-pointer';
+          if (state.voiceEnabled) speakVoice('Mission Control Voice Online');
+        });
+
+        // Hide / Show HUD
+        dom.btnHideHud.addEventListener('click', () => {
+          state.hudHidden = true;
+          document.body.classList.add('hud-hidden');
+          dom.btnShowHud.classList.remove('hidden');
+        });
+        dom.btnShowHud.addEventListener('click', () => {
+          state.hudHidden = false;
+          document.body.classList.remove('hud-hidden');
+          dom.btnShowHud.classList.add('hidden');
+        });
+
+        // Battery 1S / 2S Switch
+        function setBattMode(mode) {
+          state.battMode = mode;
+          if (state.demoActive) {
+            state.demoBatt = mode === '2S' ? 8.15 : 4.08;
+          }
+          dom.btnBatt1s.className = mode === '1S'
+            ? 'px-1.5 py-0.5 rounded bg-sky-500/30 text-sky-200 font-bold cursor-pointer'
+            : 'px-1.5 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer';
+          dom.btnBatt2s.className = mode === '2S'
+            ? 'px-1.5 py-0.5 rounded bg-sky-500/30 text-sky-200 font-bold cursor-pointer'
+            : 'px-1.5 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer';
+          if (state.history.length > 0) {
+            renderTelemetryFrame(state.history[state.replayIndex]);
+          }
+        }
+        dom.btnBatt1s.addEventListener('click', () => setBattMode('1S'));
+        dom.btnBatt2s.addEventListener('click', () => setBattMode('2S'));
+
+        // Auto-Follow & Clear Track
+        function updateAutoFollowBtn() {
+          dom.btnAutoFollow.textContent = state.autoFollow ? 'FOLLOW: ON' : 'FOLLOW: OFF';
+          dom.btnAutoFollow.className = state.autoFollow
+            ? 'px-2 py-1.5 rounded text-[10px] font-mono font-semibold bg-sky-500/20 border border-sky-400/50 text-sky-300 hover:bg-sky-500/30 transition cursor-pointer'
+            : 'px-2 py-1.5 rounded text-[10px] font-mono font-semibold bg-white/5 border border-white/15 text-slate-400 hover:text-white transition cursor-pointer';
+        }
+        dom.btnAutoFollow.addEventListener('click', () => {
+          state.autoFollow = !state.autoFollow;
+          updateAutoFollowBtn();
+        });
+        dom.btnClearTrack.addEventListener('click', clearTrackHistory);
+
+        // Spectral Filters
+        document.querySelectorAll('.filter-btn').forEach((btn) => {
+          btn.addEventListener('click', () => applySpectralFilter(btn.dataset.filter));
+        });
+
+        // Fullscreen & Download
+        dom.btnFullscreen.addEventListener('click', () => {
+          if (!state.activeImageId) {
+            appendLog('WARN', 'No image loaded to open in fullscreen.');
+            return;
+          }
+          dom.modalFullscreen.classList.remove('hidden');
+        });
+        dom.btnModalClose.addEventListener('click', () => dom.modalFullscreen.classList.add('hidden'));
+        dom.modalFullscreen.addEventListener('click', (e) => {
+          if (e.target === dom.modalFullscreen) dom.modalFullscreen.classList.add('hidden');
+        });
+        dom.btnDownloadImg.addEventListener('click', downloadCurrentImage);
+        dom.btnModalDownload.addEventListener('click', downloadCurrentImage);
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') dom.modalFullscreen.classList.add('hidden');
+        });
+
+        // Clear Logs
+        dom.btnClearLogs.addEventListener('click', () => {
+          state.localLogs = [];
+          dom.logContainer.innerHTML = '';
+        });
+
+        // Timeline Replay Controls
+        dom.btnReplayPlay.addEventListener('click', () => {
+          if (state.isPlayingReplay) {
+            stopReplayPlayback();
+          } else {
+            startReplayPlayback();
+          }
+        });
+
+        dom.timelineScrubber.addEventListener('input', (e) => {
+          if (state.history.length === 0) return;
+          stopReplayPlayback();
+          setLiveMode(false);
+          state.replayIndex = Math.max(0, Math.min(state.history.length - 1, Number(e.target.value)));
+          updateTimelineLabel();
+          renderTelemetryFrame(state.history[state.replayIndex]);
+        });
+
+        document.querySelectorAll('.speed-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.replaySpeed = Number(btn.dataset.speed) || 1;
+            document.querySelectorAll('.speed-btn').forEach((b) => {
+              const active = Number(b.dataset.speed) === state.replaySpeed;
+              b.className = active
+                ? 'speed-btn px-1.5 py-0.5 rounded bg-sky-500/30 text-white font-bold cursor-pointer'
+                : 'speed-btn px-1.5 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer';
+            });
+            if (state.isPlayingReplay) {
+              startReplayPlayback();
+            }
+          });
+        });
+
+        dom.btnLive.addEventListener('click', () => setLiveMode(true));
+      }
+
+      // =========================================================================
+      // 15. BOOTSTRAP
+      // =========================================================================
+      window.addEventListener('DOMContentLoaded', () => {
+        bindUI();
+        initMap();
+        appendLog('INFO', 'VNU-UET 1U CubeSat Mission Control ready. Polling /api/telemetry @ 1.5s.');
+        pollTelemetryLoop();
+      });
+    })();
+  </script>
+</body>
+</html>

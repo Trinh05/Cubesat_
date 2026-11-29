@@ -1,0 +1,10 @@
+(sym_lib_table
+	(version 7)
+	(lib
+		(name "CubeSat_1U")
+		(type "KiCad")
+		(uri "${KIPRJMOD}/../Libs_Chung/CubeSat_1U.kicad_sym")
+		(options "")
+		(descr "CubeSat 1U Custom Symbol Library")
+	)
+)
